@@ -74,6 +74,21 @@ async def test_blob_multipart(servicer, blob_server, client, monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_blob_multipart_completion_retries_on_503(servicer, blob_server, client, monkeypatch, tmp_path):
+    _host, _blobs, _blocks, _files_sha2data, blob_test_hooks = blob_server
+    blob_test_hooks["complete_multipart_503_remaining"] = 1
+
+    monkeypatch.setattr("modal._utils.blob_utils.DEFAULT_SEGMENT_CHUNK_SIZE", 128)
+    multipart_threshold = 1024
+    servicer.blob_multipart_threshold = multipart_threshold
+    data_len = (4 * multipart_threshold) + (multipart_threshold // 2)
+    data = random.randbytes(data_len)
+    blob_id = await blob_upload.aio(data, client.stub)
+    assert await blob_download.aio(blob_id, client.stub) == data
+    assert blob_test_hooks["complete_multipart_503_remaining"] == 0
+
+
+@pytest.mark.asyncio
 async def test_blob_multipart_inflight_bytes_bounded(servicer, blob_server, client, monkeypatch, tmp_path):
     """Verify that multipart upload respects the byte budget when one is set."""
     chunk_size = 128

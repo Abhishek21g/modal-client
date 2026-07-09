@@ -3755,6 +3755,7 @@ def blob_server_factory():
     blob_parts: dict[str, dict[int, bytes]] = defaultdict(dict)
     blocks = {}
     files_sha2data: dict[str, dict] = {}
+    blob_test_hooks = {"complete_multipart_503_remaining": 0}
 
     async def upload(request):
         blob_id = request.query["blob_id"]
@@ -3771,6 +3772,15 @@ def blob_server_factory():
         return aiohttp.web.Response(text="Hello, world", headers={"ETag": etag})
 
     async def complete_multipart(request):
+        if blob_test_hooks["complete_multipart_503_remaining"] > 0:
+            blob_test_hooks["complete_multipart_503_remaining"] -= 1
+            return aiohttp.web.Response(
+                status=503,
+                text=(
+                    "<html><head><title>503 Slow Down</title></head><body>"
+                    "<h1>503 Slow Down</h1><ul><li>Code: SlowDown</li></ul></body></html>"
+                ),
+            )
         blob_id = request.query["blob_id"]
         blob_nums = range(min(blob_parts[blob_id].keys()), max(blob_parts[blob_id].keys()) + 1)
         content = b""
@@ -3879,7 +3889,7 @@ def blob_server_factory():
     thread.start()
     started.wait()
     try:
-        yield host, blobs, blocks, files_sha2data
+        yield host, blobs, blocks, files_sha2data, blob_test_hooks
     finally:
         stop_server.set()
         thread.join()
@@ -3945,7 +3955,7 @@ async def servicer_factory(blob_server, credentials):
     Utility function to create a servicer for testing.
     Returns an async context manager that yields a MockClientServicer.
     """
-    blob_host, blobs, blocks, files_sha2data = blob_server
+    blob_host, blobs, blocks, files_sha2data, _blob_test_hooks = blob_server
     servicer = MockClientServicer(blob_host, blobs, blocks, files_sha2data, credentials)  # type: ignore
     task_command_router = MockTaskCommandRouterServicer()
     servicer.task_command_router = task_command_router

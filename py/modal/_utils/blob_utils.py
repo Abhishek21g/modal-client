@@ -224,18 +224,36 @@ async def perform_multipart_upload(
     bin_hash_parts = [bytes.fromhex(etag) for etag in part_etags]
 
     expected_multipart_etag = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
-    resp = await ClientSessionRegistry.get_session().post(
+    await _complete_multipart_upload_to_s3_url(
         completion_url,
-        data=completion_body.encode("ascii"),
-        skip_auto_headers=["content-type"],
+        completion_body.encode("ascii"),
+        expected_multipart_etag,
     )
-    if resp.status != 200:
-        try:
-            msg = await resp.text()
-        except Exception:
-            msg = "<no body>"
-        raise ExecutionError(f"Error when completing multipart upload: {resp.status}\n{msg}")
-    else:
+
+
+@retry(n_attempts=3, base_delay=0.3, attempt_timeout=None)
+async def _complete_multipart_upload_to_s3_url(
+    completion_url: str,
+    completion_body: bytes,
+    expected_multipart_etag: str,
+) -> None:
+    async with ClientSessionRegistry.get_session().post(
+        completion_url,
+        data=completion_body,
+        skip_auto_headers=["content-type"],
+    ) as resp:
+        # S3 signal to slow down request rate.
+        if resp.status == 503:
+            logger.debug("Received SlowDown signal from S3, sleeping for 1 second before retrying.")
+            await asyncio.sleep(1)
+
+        if resp.status != 200:
+            try:
+                msg = await resp.text()
+            except Exception:
+                msg = "<no body>"
+            raise ExecutionError(f"Error when completing multipart upload: {resp.status}\n{msg}")
+
         response_body = await resp.text()
         if expected_multipart_etag not in response_body:
             raise ExecutionError(
