@@ -2,6 +2,7 @@
 import hashlib
 import inspect
 import pytest
+import shutil
 import time
 import typing
 import uuid
@@ -511,6 +512,24 @@ def test_sandbox_exec_output_timeout(app, servicer):
     assert cp.stdout.read() == "hi\n"
     assert 1 < time.monotonic() - t1 < 2.0
     assert cp.wait() == -1
+
+
+@skip_non_subprocess
+@pytest.mark.skipif(shutil.which("setsid") is None, reason="setsid is required (Linux / Modal sandbox)")
+def test_sandbox_exec_process_group_wrapper_cleanup(app, servicer):
+    from modal._utils.exec_process_group import kill_process_group_command, wrap_shell_command
+
+    argv, pgid_file = wrap_shell_command("sleep 999", marker="pgtest")
+    sb = Sandbox.create("sleep", "infinity", app=app)
+
+    cp = sb.exec(*argv, timeout=1)
+    assert cp.wait() == -1
+
+    cleanup = sb.exec(*kill_process_group_command(pgid_file), timeout=5)
+    assert cleanup.wait() == 0
+
+    probe = sb.exec("bash", "-c", "pgrep -f 'sleep 999' || true", timeout=5)
+    assert probe.stdout.read().strip() == ""
 
 
 @skip_non_subprocess

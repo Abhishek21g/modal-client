@@ -1838,7 +1838,10 @@ class _Sandbox(_Object, type_prefix="sb"):
             *args: Command and arguments to run inside the sandbox.
             stdout: Where to connect the process stdout stream.
             stderr: Where to connect the process stderr stream.
-            timeout: Optional timeout in seconds for the exec session.
+            timeout: Optional timeout in seconds for the exec session. For shell commands that
+                spawn child processes (agents, build pipelines), consider wrapping with
+                `modal._utils.exec_process_group.wrap_shell_command` so timeouts can reap the
+                full process tree (see modal-client#3992).
             workdir: Working directory for the command; must be absolute if set.
             env: Environment variables to set during command execution.
             secrets: Secrets to inject as environment variables during command execution.
