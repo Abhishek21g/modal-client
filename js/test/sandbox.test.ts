@@ -1134,7 +1134,10 @@ test("testSandboxExperimentalDockerMock", async () => {
     expect(req.definition?.experimentalOptionsV2).toMatchObject({
       enable_docker: "true",
     });
-    return { sandboxId: "sb-1234" };
+    return {
+      sandboxId: "sb-1234",
+      metadata: { result: undefined, appId: "app-123" },
+    };
   });
 
   mock.handleUnary("/AppGetOrCreate", (_: any): AppGetOrCreateResponse => {
@@ -1204,6 +1207,18 @@ test("buildSandboxCreateV2RequestProto supports a proxy", async () => {
   expect(req.definition?.proxyId).toBe("pr-123");
 });
 
+test("buildSandboxCreateV2RequestProto supports tags", async () => {
+  const req = await buildSandboxCreateV2RequestProto("app-123", "img-456", {
+    tags: { env: "prod", team: "infra" },
+  });
+
+  const got: Record<string, string> = {};
+  for (const tag of req.tags) {
+    got[tag.tagName] = tag.tagValue;
+  }
+  expect(got).toEqual({ env: "prod", team: "infra" });
+});
+
 test("buildSandboxCreateV2RequestProto supports experimental options", async () => {
   const req = await buildSandboxCreateV2RequestProto("app-123", "img-456", {
     experimentalOptions: { enable_docker: true },
@@ -1223,7 +1238,6 @@ test("buildSandboxCreateV2RequestProto rejects non-boolean experimental options"
 });
 
 test.each([
-  ["tags", { tags: { key: "value" } }, "tags are not supported"],
   ["gpu", { gpu: "A10G" }, "GPUs are not supported"],
   [
     "custom domain",
@@ -1293,7 +1307,12 @@ test("ExperimentalCreate routes lifecycle calls to V2 RPCs", async () => {
   });
   mock.handleUnary("/SandboxCreateV2", (req: any): SandboxCreateV2Response => {
     expect(req.appId).toBe("ap-1234");
-    return { sandboxId: V2_SANDBOX_ID, taskId: "ta-v2-123", tunnels: [] };
+    return {
+      sandboxId: V2_SANDBOX_ID,
+      taskId: "ta-v2-123",
+      tunnels: [],
+      metadata: { result: undefined, appId: "ap-1234" },
+    };
   });
   mock.handleUnary("/SandboxWaitV2", (req: any) => {
     expect(req.sandboxId).toBe(V2_SANDBOX_ID);
@@ -1441,9 +1460,31 @@ test("V2 Sandbox rejects V1-only runtime methods", async () => {
   expect(() => sb.stdin).toThrow(expectedError);
   expect(() => sb.stdout).toThrow(expectedError);
   expect(() => sb.stderr).toThrow(expectedError);
-  await expect(sb.setTags({})).rejects.toThrow(expectedError);
-  await expect(sb.getTags()).rejects.toThrow(expectedError);
   await expect(sb.createConnectToken()).rejects.toThrow(expectedError);
+});
+
+test("V2 Sandbox setTags/getTags route to V2 RPCs", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+  const sb = new Sandbox(mc, V2_SANDBOX_ID, {
+    isV2: true,
+    taskId: "ta-v2-123",
+  });
+
+  let setReq: any;
+  mock.handleUnary("/SandboxTagsSetV2", (req: any) => {
+    setReq = req;
+    return {};
+  });
+  mock.handleUnary("/SandboxTagsGetV2", (req: any) => {
+    expect(req.sandboxId).toBe(V2_SANDBOX_ID);
+    return { tags: [{ tagName: "env", tagValue: "prod" }] };
+  });
+
+  await sb.setTags({ env: "prod" });
+  expect(setReq.sandboxId).toBe(V2_SANDBOX_ID);
+  expect(setReq.tags).toEqual([{ tagName: "env", tagValue: "prod" }]);
+  expect(await sb.getTags()).toEqual({ env: "prod" });
+  mock.assertExhausted();
 });
 
 test("V2 Sandbox supports filesystem", () => {

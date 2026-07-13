@@ -643,9 +643,6 @@ export async function buildSandboxCreateV2RequestProto(
   imageId: string,
   params: SandboxCreateParams = {},
 ): Promise<SandboxCreateV2Request> {
-  if (params.tags && Object.keys(params.tags).length > 0) {
-    throw new Error("tags are not supported by experimentalCreate");
-  }
   if (params.gpu) {
     throw new Error("GPUs are not supported by experimentalCreate");
   }
@@ -666,6 +663,7 @@ export async function buildSandboxCreateV2RequestProto(
     appId: req.appId,
     definition: req.definition,
     ephemeralSecrets,
+    tags: req.tags,
   });
 }
 
@@ -745,7 +743,7 @@ export class SandboxService {
    * mounts (with static credentials via {@link Secret} or `oidcAuthRoleArn`),
    * OIDC identity tokens, {@link Proxy proxies}, and filesystem snapshots.
    *
-   * Features like tags, memory snapshots, GPUs, and custom domains are not
+   * Features like memory snapshots, GPUs, and custom domains are not
    * supported.
    *
    * V2 sandboxes created with this method are not currently returned by
@@ -1481,20 +1479,30 @@ export class Sandbox {
     return this.#sidecars;
   }
 
-  /** Set tags (key-value pairs) on the Sandbox. Tags can be used to filter results in {@link SandboxService#list client.sandboxes.list}. */
+  /**
+   * Set tags (key-value pairs) on the Sandbox. Tags can be used to filter results in {@link SandboxService#list client.sandboxes.list}.
+   *
+   * Setting tags replaces the Sandbox's entire tag set; passing an empty object clears all tags.
+   */
   async setTags(tags: Record<string, string>): Promise<void> {
     this.#ensureAttached();
-    this.#ensureV1("setTags");
     const tagsList = Object.entries(tags).map(([tagName, tagValue]) => ({
       tagName,
       tagValue,
     }));
     try {
-      await this.#client.cpClient.sandboxTagsSet({
-        environmentName: this.#client.environmentName(),
-        sandboxId: this.sandboxId,
-        tags: tagsList,
-      });
+      if (this.#isV2) {
+        await this.#client.cpClient.sandboxTagsSetV2({
+          sandboxId: this.sandboxId,
+          tags: tagsList,
+        });
+      } else {
+        await this.#client.cpClient.sandboxTagsSet({
+          environmentName: this.#client.environmentName(),
+          sandboxId: this.sandboxId,
+          tags: tagsList,
+        });
+      }
     } catch (err) {
       if (err instanceof ClientError && err.code === Status.INVALID_ARGUMENT) {
         throw new InvalidError(err.details || err.message);
@@ -1506,12 +1514,17 @@ export class Sandbox {
   /** Get tags (key-value pairs) currently attached to this Sandbox from the server. */
   async getTags(): Promise<Record<string, string>> {
     this.#ensureAttached();
-    this.#ensureV1("getTags");
     let resp: SandboxTagsGetResponse;
     try {
-      resp = await this.#client.cpClient.sandboxTagsGet({
-        sandboxId: this.sandboxId,
-      });
+      if (this.#isV2) {
+        resp = await this.#client.cpClient.sandboxTagsGetV2({
+          sandboxId: this.sandboxId,
+        });
+      } else {
+        resp = await this.#client.cpClient.sandboxTagsGet({
+          sandboxId: this.sandboxId,
+        });
+      }
     } catch (err) {
       if (err instanceof ClientError && err.code === Status.INVALID_ARGUMENT) {
         throw new InvalidError(err.details || err.message);

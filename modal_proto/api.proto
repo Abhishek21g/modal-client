@@ -151,6 +151,12 @@ enum EndpointProvisioningStatus {
   ENDPOINT_PROVISIONING_STATUS_CANCELLED = 6;
 }
 
+enum EndpointServingMode {
+  ENDPOINT_SERVING_MODE_UNSPECIFIED = 0;
+  ENDPOINT_SERVING_MODE_DEDICATED = 1;
+  ENDPOINT_SERVING_MODE_SHARED = 2;
+}
+
 enum EndpointStopSource {
   ENDPOINT_STOP_SOURCE_UNSPECIFIED = 0;
   ENDPOINT_STOP_SOURCE_CLI = 1;
@@ -161,6 +167,7 @@ enum EnvironmentRole {
   ENVIRONMENT_ROLE_UNSPECIFIED = 0;
   ENVIRONMENT_ROLE_VIEWER = 1;
   ENVIRONMENT_ROLE_CONTRIBUTOR = 2;
+  ENVIRONMENT_ROLE_NO_ACCESS = 3;
 }
 
 // Creation-time environment classification. Captures whether an environment
@@ -1463,6 +1470,7 @@ message EndpointCreateRequest {
   repeated EndpointInputModality input_modalities = 7;
   string environment_name = 8;
   bool unauthenticated = 9;
+  EndpointServingMode serving_mode = 10;
 }
 
 message EndpointCreateResponse {
@@ -1524,6 +1532,7 @@ message EndpointListItem {
   string created_by_avatar_url = 9;
   EndpointProvisioningStatus provisioning_status = 10;
   string status = 11;
+  EndpointServingMode serving_mode = 12;
 }
 
 message EndpointListRequest {
@@ -1631,6 +1640,28 @@ message EnvironmentGetOrCreateRequest {
 message EnvironmentGetOrCreateResponse {
   string environment_id = 1;
   EnvironmentMetadata metadata = 2;
+}
+
+message EnvironmentGetRolesRequest {
+  string environment_id = 1;
+}
+
+message EnvironmentGetRolesResponse {
+  message Principal {
+    string user_id = 1;
+    string service_user_id = 2;
+    string email = 3;
+    string avatar_url = 4;
+    string user_name = 5;
+    string service_user_name = 6;
+    EnvironmentRole role = 7;
+    string role_str = 8;  // String representation for the CLI
+    repeated EnvironmentRole choosable_roles = 9;
+  }
+
+  string name = 1;
+  double created_at = 2;
+  repeated Principal principal_roles = 3;
 }
 
 message EnvironmentListItem {
@@ -1882,6 +1913,10 @@ message Function {
   // to schedule in tandem.
   uint32 _experimental_group_size = 67;
 
+  // When set on a "grouped" function, constrains placement across GPU-memory
+  // fabrics: the cluster is placed in co-fabric blocks of this size.
+  uint32 _experimental_fabric_size = 94;
+
   // If set, the function will be run in an untrusted environment.
   bool untrusted = 68;
 
@@ -1997,6 +2032,16 @@ message FunctionCallGetDataRequest {
   reserved 4; // use_gapless_read
 }
 
+message FunctionCallGetInfoRequest {
+  string function_id = 1;
+  string function_call_id = 2;
+}
+
+message FunctionCallGetInfoResponse {
+  FunctionCallInfo info = 1;
+}
+
+
 message FunctionCallHandleMetadata {
   string app_id = 1;
   string function_id = 2;
@@ -2072,6 +2117,7 @@ message FunctionData {
   // When the function is a "grouped" one, this records the # of tasks we want
   // to schedule in tandem.
   uint32 _experimental_group_size = 19;
+  uint32 _experimental_fabric_size = 43;
   uint32 _experimental_buffer_containers = 22;
   bool _experimental_custom_scaling = 23;
   bool _experimental_enable_gpu_snapshot = 30;
@@ -3356,6 +3402,7 @@ message SandboxCreateRequest {
 
 message SandboxCreateResponse {
   string sandbox_id = 1;
+  SandboxHandleMetadata metadata = 2;
 }
 
 message SandboxCreateV2Request {
@@ -3369,6 +3416,7 @@ message SandboxCreateV2Response {
   string sandbox_id = 1;
   repeated TunnelData tunnels = 2;
   string task_id = 3;
+  SandboxHandleMetadata metadata = 4;
 }
 
 // Used by the sandbox controller to get command router access for V2 sandboxes.
@@ -3397,6 +3445,7 @@ message SandboxGetFromNameRequest {
 
 message SandboxGetFromNameResponse {
   string sandbox_id = 1;
+  SandboxHandleMetadata metadata = 2;
 }
 
 message SandboxGetLogsRequest {
@@ -3440,6 +3489,7 @@ message SandboxGetTunnelsResponse {
 
 message SandboxHandleMetadata {
   GenericResult result = 1;
+  string app_id = 2;
 }
 
 message SandboxInfo {
@@ -3586,6 +3636,7 @@ message SandboxWaitRequest {
 
 message SandboxWaitResponse {
   GenericResult result = 1;
+  SandboxHandleMetadata metadata = 2;
 }
 
 message SandboxWaitUntilReadyRequest {
@@ -4543,6 +4594,7 @@ service ModalClient {
   rpc EnvironmentGetBudget(EnvironmentGetBudgetRequest) returns (EnvironmentGetBudgetResponse);
   rpc EnvironmentGetManaged(EnvironmentGetManagedRequest) returns (EnvironmentGetManagedResponse);
   rpc EnvironmentGetOrCreate(EnvironmentGetOrCreateRequest) returns (EnvironmentGetOrCreateResponse);
+  rpc EnvironmentGetRoles(EnvironmentGetRolesRequest) returns (EnvironmentGetRolesResponse);
   rpc EnvironmentList(google.protobuf.Empty) returns (EnvironmentListResponse);
   rpc EnvironmentRoleSet(EnvironmentRoleSetRequest) returns (google.protobuf.Empty);
   rpc EnvironmentSetBudget(EnvironmentSetBudgetRequest) returns (google.protobuf.Empty);
@@ -4562,6 +4614,7 @@ service ModalClient {
   rpc FunctionCallFromId(FunctionCallFromIdRequest) returns (FunctionCallFromIdResponse);
   rpc FunctionCallGetDataIn(FunctionCallGetDataRequest) returns (stream DataChunk);
   rpc FunctionCallGetDataOut(FunctionCallGetDataRequest) returns (stream DataChunk);
+  rpc FunctionCallGetInfo(FunctionCallGetInfoRequest) returns (FunctionCallGetInfoResponse);
   rpc FunctionCallList(FunctionCallListRequest) returns (FunctionCallListResponse);
   rpc FunctionCallPutDataOut(FunctionCallPutDataRequest) returns (google.protobuf.Empty);
   rpc FunctionCreate(FunctionCreateRequest) returns (FunctionCreateResponse);

@@ -485,9 +485,6 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 }
 
 func buildSandboxCreateV2RequestProto(appID, imageID string, params SandboxCreateParams) (*pb.SandboxCreateV2Request, error) {
-	if len(params.Tags) > 0 {
-		return nil, fmt.Errorf("tags are not supported by ExperimentalCreate")
-	}
 	if params.GPU != "" {
 		return nil, fmt.Errorf("GPUs are not supported by ExperimentalCreate")
 	}
@@ -511,6 +508,7 @@ func buildSandboxCreateV2RequestProto(appID, imageID string, params SandboxCreat
 		AppId:            req.GetAppId(),
 		Definition:       req.GetDefinition(),
 		EphemeralSecrets: ephemeralSecrets,
+		Tags:             req.GetTags(),
 	}.Build(), nil
 }
 
@@ -564,7 +562,7 @@ func (s *sandboxServiceImpl) Create(ctx context.Context, app *App, image *Image,
 // mounts (with static credentials via Secret or OidcAuthRoleArn), OIDC identity
 // tokens, proxies, and filesystem snapshots.
 //
-// Features like tags, memory snapshots, GPUs, and custom domains are not
+// Features like memory snapshots, GPUs, and custom domains are not
 // supported.
 //
 // V2 sandboxes created with this method are not currently returned by List. A
@@ -1722,12 +1720,16 @@ func (sb *Sandbox) SetTags(ctx context.Context, tags map[string]string, params *
 	if err := sb.ensureAttached(); err != nil {
 		return err
 	}
-	if err := sb.ensureV1("SetTags"); err != nil {
-		return err
-	}
 	tagsList := make([]*pb.SandboxTag, 0, len(tags))
 	for k, v := range tags {
 		tagsList = append(tagsList, pb.SandboxTag_builder{TagName: k, TagValue: v}.Build())
+	}
+	if sb.isV2 {
+		_, err := sb.client.cpClient.SandboxTagsSetV2(ctx, pb.SandboxTagsSetRequest_builder{
+			SandboxId: sb.SandboxID,
+			Tags:      tagsList,
+		}.Build())
+		return err
 	}
 	_, err := sb.client.cpClient.SandboxTagsSet(ctx, pb.SandboxTagsSetRequest_builder{
 		EnvironmentName: sb.client.profile.Environment,
@@ -1742,12 +1744,14 @@ func (sb *Sandbox) GetTags(ctx context.Context, params *SandboxGetTagsParams) (m
 	if err := sb.ensureAttached(); err != nil {
 		return nil, err
 	}
-	if err := sb.ensureV1("GetTags"); err != nil {
-		return nil, err
+	req := pb.SandboxTagsGetRequest_builder{SandboxId: sb.SandboxID}.Build()
+	var resp *pb.SandboxTagsGetResponse
+	var err error
+	if sb.isV2 {
+		resp, err = sb.client.cpClient.SandboxTagsGetV2(ctx, req)
+	} else {
+		resp, err = sb.client.cpClient.SandboxTagsGet(ctx, req)
 	}
-	resp, err := sb.client.cpClient.SandboxTagsGet(ctx, pb.SandboxTagsGetRequest_builder{
-		SandboxId: sb.SandboxID,
-	}.Build())
 	if err != nil {
 		if status, ok := status.FromError(err); ok && status.Code() == codes.InvalidArgument {
 			return nil, InvalidError{Exception: status.Message()}

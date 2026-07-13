@@ -1,4 +1,5 @@
 # Copyright Modal Labs 2023
+import asyncio
 import contextlib
 import pytest
 import time
@@ -27,6 +28,28 @@ def test_run_app(servicer, client):
     ctx.pop_request("AppPublish")
     ctx.pop_request("AppClientDisconnect")
 
+
+def test_run_app_quiet_mode_starts_logs_loop(servicer, client, monkeypatch):
+    """Quiet mode should still stream remote logs (modal-client#2076)."""
+    dummy_app = modal.App()
+    output_mgr = modal.output.OutputManager.get()
+    output_mgr.set_quiet_mode(True)
+
+    called: list[bool] = []
+
+    async def fake_logs_loop(*args, **kwargs):
+        called.append(True)
+        while True:
+            await asyncio.sleep(3600)
+
+    monkeypatch.setattr("modal.runner.get_app_logs_loop", fake_logs_loop)
+
+    with servicer.intercept():
+        with run_app(dummy_app, client=client):
+            time.sleep(0.1)
+
+    output_mgr.set_quiet_mode(False)
+    assert called
 
 def test_run_app_shutdown_cleanliness(servicer, client, caplog):
     dummy_app = modal.App()

@@ -437,9 +437,9 @@ async def _run_app(
                 output_mgr.step_completed(initialized_msg)
                 output_mgr.update_app_page_url(running_app.app_page_url or "ERROR:NO_APP_PAGE")
 
-            # Start logs loop
-
-            logs_loop = tc.create_task(get_app_logs_loop(load_context.client, output_mgr, app_id=running_app.app_id))
+        # Stream function logs even in quiet mode (`modal run -q`): quiet hides progress
+        # chrome only, not remote stdout/stderr (modal-client#2076).
+        logs_loop = tc.create_task(get_app_logs_loop(load_context.client, output_mgr, app_id=running_app.app_id))
 
         try:
             # Create all members
